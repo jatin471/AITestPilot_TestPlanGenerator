@@ -6,6 +6,7 @@ from langsmith_setup import get_langsmith_client, get_project_name
 import os
 from datetime import datetime, timedelta
 import pandas as pd
+from services.chroma_module_manager import get_module_manager, HarnessModule
 
 # Initialize session state
 if "data" not in st.session_state:
@@ -16,10 +17,22 @@ if "generation_time" not in st.session_state:
     st.session_state.generation_time = None
 if "langsmith_metrics" not in st.session_state:
     st.session_state.langsmith_metrics = None
+if "selected_module" not in st.session_state:
+    st.session_state.selected_module = None
 
 st.set_page_config(page_title="Test Plan Generator", layout="wide")
 
 st.title("🧪 AI Test Pilot – Test Plan Generator")
+
+# Initialize module manager
+try:
+    module_manager = get_module_manager()
+    available_modules = module_manager.get_available_modules()
+    indexed_modules = module_manager.get_indexed_modules()
+except Exception as e:
+    st.error(f"Error initializing module manager: {e}")
+    available_modules = []
+    indexed_modules = []
 
 # Initialize LangSmith client
 try:
@@ -32,13 +45,45 @@ except Exception as e:
 
 backend_url = os.environ.get("BACKEND_URL", "http://localhost:8000")
 
+# Module Selection
+st.subheader("🎯 Select Harness Module")
+
+if indexed_modules:
+    # Show dropdown with indexed modules
+    module_options = {mod["display_name"]: mod["name"] for mod in indexed_modules}
+    
+    # Create a narrower column for the dropdown
+    col1, col2 = st.columns([1, 2])  # Make first column smaller
+    with col1:
+        selected_module_display = st.selectbox(
+            "Choose Module:",
+            options=list(module_options.keys()),
+            help="Select the Harness module that matches your PRD content."
+        )
+    
+    st.session_state.selected_module = module_options[selected_module_display]
+else:
+    st.warning("⚠️ No modules have been indexed yet. Please run the documentation indexing process first.")
+    st.info("Available modules to index: " + ", ".join([mod["display_name"] for mod in available_modules]))
+    st.session_state.selected_module = None
+
+st.markdown("---")
+
 # Create input method tabs
 st.subheader("📥 Select Input Method")
 input_tab1, input_tab2 = st.tabs(["📄 Confluence Page", "📎 Upload File"])
 
 with input_tab1:
     page_id = st.text_input("Enter Confluence Page ID")
-    generate_from_confluence = st.button("🚀 Generate from Confluence", key="confluence_btn")
+    
+    # Disable button if no module is selected
+    module_selected = st.session_state.selected_module is not None
+    generate_from_confluence = st.button(
+        "🚀 Generate from Confluence", 
+        key="confluence_btn",
+        disabled=not module_selected,
+        help="Select a Harness module first" if not module_selected else "Generate test plan using the selected module's context"
+    )
 
 with input_tab2:
     uploaded_file = st.file_uploader(
@@ -46,7 +91,17 @@ with input_tab2:
         type=["pdf", "docx"],
         help="Upload a PDF or DOCX file containing your PRD"
     )
-    generate_from_file = st.button("🚀 Generate from File", key="file_btn", disabled=uploaded_file is None)
+    
+    # Disable button if no module is selected or no file uploaded
+    module_selected = st.session_state.selected_module is not None
+    file_uploaded = uploaded_file is not None
+    
+    generate_from_file = st.button(
+        "🚀 Generate from File", 
+        key="file_btn", 
+        disabled=not (module_selected and file_uploaded),
+        help="Select a Harness module and upload a file first" if not (module_selected and file_uploaded) else "Generate test plan using the selected module's context"
+    )
 
 # Results section
 st.markdown("---")
@@ -78,8 +133,8 @@ if generate_from_confluence and page_id:
         progress_bar.progress(25)
         time.sleep(0.3)
         
-        # Make API call
-        res = requests.get(f"{backend_url}/prd/parse_prd/?page_id={page_id}")
+        # Make API call with module parameter
+        res = requests.get(f"{backend_url}/prd/parse_prd/?page_id={page_id}&module={st.session_state.selected_module}")
         res.raise_for_status()
         
         # Step 3: Processing with AI
@@ -149,9 +204,10 @@ if generate_from_file and uploaded_file:
         progress_bar.progress(25)
         time.sleep(0.4)
         
-        # Prepare file for upload and make API call
+        # Prepare file for upload and make API call with module parameter
         files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
-        res = requests.post(f"{backend_url}/file/parse_file/", files=files)
+        data_payload = {"module": st.session_state.selected_module}
+        res = requests.post(f"{backend_url}/file/parse_file/", files=files, data=data_payload)
         res.raise_for_status()
         
         # Step 3: Processing content

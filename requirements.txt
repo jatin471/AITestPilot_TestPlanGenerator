@@ -20,5 +20,6 @@ pandas
 # RAG (Retrieval Augmented Generation) dependencies
 chromadb>=0.4.22
 langchain-community>=0.0.20
+langchain-chroma>=1.0.0
 lxml>=5.0.0
 requests>=2.31.0

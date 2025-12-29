@@ -8,6 +8,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from utils.config import OPENAI_API_KEY
 from langsmith_setup import get_project_name
 from services.doc_context_retriever import get_retriever
+from services.chroma_module_manager import get_module_manager, HarnessModule
 import json
 import logging
 
@@ -462,4 +463,251 @@ Return a valid JSON object with this exact structure:
     
     except Exception as e:
         logger.error(f"Error in unified generation with context: {e}")
+        raise
+
+
+def generate_complete_test_suite_with_module_context(text_content: str, harness_module: HarnessModule, confluence_id: str = ""):
+    """
+    Generate features, test plans, and test cases with module-specific documentation context.
+    
+    Args:
+        text_content: The complete PRD text content
+        harness_module: The specific Harness module for context retrieval
+        confluence_id: Optional Confluence page ID for additional context
+        
+    Returns:
+        Dictionary containing features, plans, and cases
+    """
+    # Retrieve module-specific documentation context
+    module_manager = get_module_manager()
+    doc_context = ""
+    
+    try:
+        logger.info(f"Retrieving {harness_module.value} documentation context...")
+        doc_context = module_manager.get_module_context_for_prd(
+            harness_module, 
+            text_content, 
+            confluence_id
+        )
+        logger.info(f"Retrieved {len(doc_context)} characters of {harness_module.value} context")
+    except Exception as e:
+        logger.error(f"Error retrieving {harness_module.value} documentation context: {e}")
+        doc_context = ""
+    
+    llm = ChatOpenAI(
+        model="gpt-4.1",
+        temperature=0,
+        max_tokens=8000,
+        openai_api_key=OPENAI_API_KEY,
+        tags=["test_pilot", "unified_generation_with_module_context", harness_module.name.lower()]
+    )
+    
+    prompt = ChatPromptTemplate.from_template("""
+You are a QA expert analyzing a Product Requirements Document (PRD) with access to official {module_name} documentation. Your task is to extract features and generate ONE comprehensive test plan covering all features, along with test cases for each user story.
+
+**{module_name} Documentation Context:**
+{doc_context}
+
+**PRD Content:**
+{prd_content}
+
+**Instructions:**
+1. Extract the EXACT main document title/heading from the PRD (the primary title at the very top, NOT section headings like "Background", "Objective", etc.) to use as the test plan title
+2. Extract 3-5 key features from the PRD (identify the main functional areas)
+3. Use the {module_name} documentation context to understand technical details, APIs, workflows, and best practices specific to {module_name}
+4. Generate ONE comprehensive test plan that covers ALL features identified
+5. For each user story in the PRD, generate 1-2 detailed test cases (analyze the PRD to count user stories)
+6. Incorporate {module_name}-specific testing considerations from the documentation
+7. Focus on {module_name} workflows, integrations, and functionality
+
+**Test Plan Schema:**
+The single comprehensive test plan must include these sections covering all features:
+- TeamRoles: PM (Product Manager), DEV (Developer), QE (Quality Engineer) with names/mentions
+- References: PRD link, Epic/Jira links
+- Objective: Single clear objective statement for what this test plan validates in the context of {module_name}
+- Scope: InScope (✅) and OutOfScope (❌) items with clear lists specific to {module_name} functionality
+- TestEnvironment: Environment details, tools, APIs, test data setup specific to {module_name}
+- TestScenarios: Table format with Sr No., Scenario, Test Steps, Expected Result (focus on {module_name} workflows)
+- TestData: Description of test data needed for {module_name} testing
+- AcceptanceCriteria: Clear criteria that must be met for completion in {module_name} context
+- Risks: Identified risks with mitigation strategies specific to {module_name}
+- Reporting: How test results will be captured and reported
+- TestCaseSummary: Total test cases breakdown (Passed/Failed/Blocked/Pending)
+- Approval: Prepared by, Reviewed by, Approved by, Date
+
+**Output Format (JSON):**
+Return a valid JSON object with this exact structure:
+{{
+  "features": [
+    "Feature 1 description (related to {module_name})",
+    "Feature 2 description (related to {module_name})",
+    "Feature 3 description (related to {module_name})"
+  ],
+  "test_plan": {{
+    "title": "EXACT main document title from PRD (primary title at top, NOT section headings)",
+    "plan": {{
+      "TeamRoles": {{
+        "PM": "",
+        "DEV": "",
+        "QE": ""
+      }},
+      "References": {{
+        "PRD": "",
+        "Epic": ""
+      }},
+      "Objective": "Clear statement of what this test plan validates in {module_name} (covering all features)",
+      "Scope": {{
+        "InScope": ["Feature 1 to be tested in {module_name}", "Feature 2 to be tested in {module_name}", "Feature 3 to be tested in {module_name}"],
+        "OutOfScope": ["Items not covered in this {module_name} test cycle"]
+      }},
+      "TestEnvironment": "Detailed {module_name} environment setup, tools, APIs, test repositories/data",
+      "TestScenarios": [
+        {{
+          "SrNo": 1,
+          "Scenario": "{module_name} scenario description",
+          "TestSteps": "Step-by-step {module_name} test execution instructions",
+          "ExpectedResult": "Expected outcome with {module_name}-specific criteria"
+        }}
+      ],
+      "TestData": "Description of {module_name} test data samples, repositories, components needed",
+      "AcceptanceCriteria": [
+        "Criteria 1 that must be met for {module_name}",
+        "Criteria 2 that must be met for {module_name}",
+        "Criteria 3 that must be met for {module_name}"
+      ],
+      "Risks": [
+        {{
+          "Risk": "{module_name} risk description",
+          "Mitigation": "Mitigation strategy for {module_name} (e.g., implement retries, monitor APIs)"
+        }}
+      ],
+      "Reporting": "How {module_name} test results will be captured (e.g., table format, defect tracking, screenshots)",
+      "TestCaseSummary": {{
+        "TotalTestCases": 0,
+        "Passed": 0,
+        "Failed": 0,
+        "Blocked": 0,
+        "Pending": 0
+      }},
+      "Approval": {{
+        "ApprovedBy": ""
+      }}
+    }}
+  }},
+  "test_cases": [
+    {{
+      "user_story": "User story description from PRD (related to {module_name})",
+      "cases": [
+        {{
+          "title": "Test case title (use {module_name}-specific terminology)",
+          "steps": ["Step 1 (reference {module_name} APIs/features from docs)", "Step 2", "Step 3"],
+          "expected_result": "Expected outcome (based on {module_name} behavior from docs)"
+        }}
+      ]
+    }}
+  ]
+}}
+
+**Important:**
+- **Use the EXACT main document title from the PRD (the primary title at the top, NOT section headings like "Background", "Objective", "Introduction") - do not paraphrase, reword, or modify it**
+- Extract exactly 3-5 features from the PRD that are relevant to {module_name}
+- Generate ONLY ONE comprehensive test plan covering all features in the context of {module_name}
+- Count the user stories in the PRD and generate 1-2 test cases per user story, focusing on {module_name} functionality
+- Use the {module_name} documentation context to make test cases more accurate and module-specific
+- Return ONLY valid JSON, no markdown formatting or code blocks
+- Ensure all JSON strings are properly escaped
+- Fill in realistic values based on the PRD content AND {module_name} documentation
+- **CRITICAL: Leave TeamRoles (PM, DEV, QE), References (PRD, Epic), and Approval field (ApprovedBy) as empty strings "" - do not fill in any names, links, or dates**
+- Focus on {module_name} workflows, integrations, APIs, and specific functionality
+""")
+    
+    try:
+        # Create the chain and invoke
+        chain = prompt | llm
+        
+        logger.info(f"Generating complete test suite with {harness_module.value} context...")
+        response = chain.invoke({
+            "prd_content": text_content,
+            "doc_context": doc_context if doc_context else f"No {harness_module.value} documentation context available.",
+            "module_name": harness_module.value
+        })
+        
+        content = response.content
+        logger.info(f"Generated response length: {len(content)} characters")
+        
+        # Parse JSON response
+        result = json.loads(content)
+        
+        # Extract and format features
+        features = result.get("features", [])
+        
+        # Format single comprehensive test plan (both markdown and plain text)
+        plans = []
+        plans_plain = []
+        test_plan_data = result.get("test_plan", {})
+        if test_plan_data:
+            plan_obj = test_plan_data.get("plan", {})
+            plan_title = test_plan_data.get("title", f"Comprehensive {harness_module.value} Test Plan")
+            # Markdown version for display
+            plan_text = format_test_plan(plan_obj, plan_title, plain_text=False)
+            plans.append(plan_text)
+            # Plain text version for CSV export
+            plan_text_plain = format_test_plan(plan_obj, plan_title, plain_text=True)
+            plans_plain.append(plan_text_plain)
+        
+        # Format test cases as strings (both markdown and plain text)
+        cases = []
+        cases_plain = []
+        for tc_group in result.get("test_cases", []):
+            user_story = tc_group.get("user_story", "")
+            for case in tc_group.get("cases", []):
+                # Markdown version for display
+                case_text = f"**{case['title']}**\n\n"
+                if user_story:
+                    case_text += f"User Story: {user_story}\n\n"
+                case_text += f"Module: {harness_module.value}\n\n"
+                case_text += "Steps:\n"
+                for i, step in enumerate(case['steps'], 1):
+                    case_text += f"{i}. {step}\n"
+                case_text += f"\nExpected Result: {case['expected_result']}"
+                cases.append(case_text)
+                
+                # Plain text version for CSV export
+                case_text_plain = f"{case['title']}\n\n"
+                if user_story:
+                    case_text_plain += f"User Story: {user_story}\n\n"
+                case_text_plain += f"Module: {harness_module.value}\n\n"
+                case_text_plain += "Steps:\n"
+                for i, step in enumerate(case['steps'], 1):
+                    case_text_plain += f"{i}. {step}\n"
+                case_text_plain += f"\nExpected Result: {case['expected_result']}"
+                cases_plain.append(case_text_plain)
+        
+        logger.info(f"Successfully generated {len(features)} features, {len(plans)} plan(s), {len(cases)} test cases with {harness_module.value} context")
+        
+        return {
+            "features": features,
+            "plans": plans,
+            "plans_plain": plans_plain,
+            "cases": cases,
+            "cases_plain": cases_plain,
+            "module": harness_module.value
+        }
+        
+    except json.JSONDecodeError as e:
+        logger.error(f"Failed to parse JSON response: {e}")
+        logger.error(f"Response content: {content[:500]}")
+        
+        # Fallback: Return basic structure
+        return {
+            "features": ["Error parsing response - please try again"],
+            "plans": ["Unable to generate test plan due to parsing error"],
+            "plans_plain": ["Unable to generate test plan due to parsing error"],
+            "cases": ["Unable to generate test cases due to parsing error"],
+            "cases_plain": ["Unable to generate test cases due to parsing error"],
+            "module": harness_module.value
+        }
+    
+    except Exception as e:
+        logger.error(f"Error in unified generation with {harness_module.value} context: {e}")
         raise

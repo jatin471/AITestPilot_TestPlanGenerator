@@ -1,5 +1,6 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, HTTPException, Form
 from services import file_parser, unified_generator_with_context
+from services.chroma_module_manager import get_module_manager, HarnessModule
 import logging
 import io
 
@@ -8,17 +9,25 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 @router.post("/parse_file/")
-async def parse_file(file: UploadFile = File(...)):
+async def parse_file(file: UploadFile = File(...), module: str = Form(...)):
     """
-    Parse uploaded PRD file (PDF or DOCX) and generate test plans and cases.
+    Parse uploaded PRD file (PDF or DOCX) and generate test plans and cases with module-specific context.
     
     Args:
         file: Uploaded file (PDF or DOCX)
+        module: Harness module name for context-specific generation
         
     Returns:
         Dictionary containing extracted features, test plans, and test cases
     """
     try:
+        # Validate module
+        if module not in [m.name for m in HarnessModule]:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Invalid module: {module}. Available modules: {[m.name for m in HarnessModule]}"
+            )
+        
         # Validate file type
         if not file.filename:
             raise HTTPException(status_code=400, detail="No filename provided")
@@ -30,7 +39,10 @@ async def parse_file(file: UploadFile = File(...)):
                 detail="Invalid file type. Please upload a PDF or DOCX file."
             )
         
-        logger.info(f"Processing uploaded file: {file.filename}")
+        # Get module enum
+        harness_module = HarnessModule[module]
+        
+        logger.info(f"Processing uploaded file: {file.filename} for module: {harness_module.value}")
         
         # Read file content
         file_content = await file.read()
@@ -45,20 +57,24 @@ async def parse_file(file: UploadFile = File(...)):
                 detail="File appears to be empty or contains insufficient content"
             )
         
-        # Generate complete test suite with RAG context
-        result = unified_generator_with_context.generate_complete_test_suite_with_context(
+        # Generate complete test suite with module-specific RAG context
+        result = unified_generator_with_context.generate_complete_test_suite_with_module_context(
             text_content,
-            product_name="Harness"  # Uses Harness SSCA documentation from ChromaDB
+            harness_module=harness_module
         )
         result["source"] = file.filename
+        result["module"] = harness_module.value
         
-        logger.info(f"Successfully processed file with RAG context: {file.filename}")
+        logger.info(f"Successfully processed file with {harness_module.value} context: {file.filename}")
         
         return result
     
     except ValueError as e:
         logger.error(f"File parsing error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
+    
+    except HTTPException:
+        raise
     
     except Exception as e:
         logger.error(f"Unexpected error processing file: {e}")

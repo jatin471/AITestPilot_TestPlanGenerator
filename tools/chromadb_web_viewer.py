@@ -212,7 +212,7 @@ def main():
                     try:
                         # Need embeddings for search
                         from langchain_openai import OpenAIEmbeddings
-                        from langchain_community.vectorstores import Chroma
+                        from langchain_chroma import Chroma
                         from utils.config import OPENAI_API_KEY
                         
                         embeddings = OpenAIEmbeddings(
