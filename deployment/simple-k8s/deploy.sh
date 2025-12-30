@@ -166,11 +166,11 @@ get_access_info() {
     echo ""
     
     # Get EC2 public IP
-    PUBLIC_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || echo "UNKNOWN")
+    EXTERNAL_IP=$(curl -s http://169.254.169.254/latest/meta-data/public-ipv4 2>/dev/null || echo "UNKNOWN")
     
-    if [ "$PUBLIC_IP" != "UNKNOWN" ]; then
+    if [ "$EXTERNAL_IP" != "UNKNOWN" ]; then
         echo "Access your application at:"
-        echo "  http://${PUBLIC_IP}:30080"
+        echo "  http://${EXTERNAL_IP}:30080"
         echo ""
         echo "⚠️  Make sure EC2 Security Group allows inbound traffic on port 30080"
     else
@@ -185,6 +185,7 @@ get_access_info() {
     echo "  kubectl get all -n ${NAMESPACE}"
     echo "  kubectl logs -f <pod-name> -n ${NAMESPACE}"
     echo "  kubectl describe pod <pod-name> -n ${NAMESPACE}"
+    echo "  minikube service frontend-service -n ${NAMESPACE} --url"
     echo ""
     echo "ChromaDB location: /data/chromadb"
     echo ""
