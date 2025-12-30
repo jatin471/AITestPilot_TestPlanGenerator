@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: test-plan-generator
+  labels:
+    app: backend
+spec:
+  replicas: 1  # Single replica for low usage
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+      - name: backend
+        image: test-plan-generator-backend:latest
+        imagePullPolicy: Never  # Use local image
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: CHROMA_DB_PATH
+          valueFrom:
+            configMapKeyRef:
+              name: test-plan-generator-config
+              key: CHROMA_DB_PATH
+        envFrom:
+        - secretRef:
+            name: test-plan-generator-secrets
+        volumeMounts:
+        - name: chromadb-storage
+          mountPath: /app/chroma_db
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+      volumes:
+      - name: chromadb-storage
+        hostPath:
+          path: /data/chromadb  # Local directory on EC2 instance
+          type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-service
+  namespace: test-plan-generator
+spec:
+  selector:
+    app: backend
+  ports:
+  - protocol: TCP
+    port: 8000
+    targetPort: 8000
+  type: ClusterIP

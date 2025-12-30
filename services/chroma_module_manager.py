@@ -42,13 +42,16 @@ class HarnessModule(Enum):
 class ChromaModuleManager:
     """Manages ChromaDB collections for different Harness modules."""
     
-    def __init__(self, persist_directory: str = "./chroma_db"):
+    def __init__(self, persist_directory: str = None):
         """
         Initialize the ChromaDB module manager.
         
         Args:
-            persist_directory: Base directory to persist the vector databases
+            persist_directory: Base directory to persist the vector databases.
+                             If None, uses CHROMA_DB_PATH env var or defaults to "./chroma_db"
         """
+        if persist_directory is None:
+            persist_directory = os.getenv("CHROMA_DB_PATH", "./chroma_db")
         self.persist_directory = persist_directory
         self.embeddings = OpenAIEmbeddings(
             model="text-embedding-3-small",

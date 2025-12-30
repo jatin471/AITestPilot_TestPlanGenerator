@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: test-plan-generator
+  labels:
+    app: frontend
+spec:
+  replicas: 1  # Single replica for low usage
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+      - name: frontend
+        image: test-plan-generator-frontend:latest
+        imagePullPolicy: Never  # Use local image
+        ports:
+        - containerPort: 8501
+          name: http
+        env:
+        - name: BACKEND_URL
+          valueFrom:
+            configMapKeyRef:
+              name: test-plan-generator-config
+              key: BACKEND_URL
+        envFrom:
+        - secretRef:
+            name: test-plan-generator-secrets
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-service
+  namespace: test-plan-generator
+spec:
+  selector:
+    app: frontend
+  ports:
+  - protocol: TCP
+    port: 8501
+    targetPort: 8501
+    nodePort: 30080  # Access via EC2 IP:30080
+  type: NodePort

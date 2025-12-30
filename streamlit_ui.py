@@ -74,33 +74,41 @@ st.subheader("📥 Select Input Method")
 input_tab1, input_tab2 = st.tabs(["📄 Confluence Page", "📎 Upload File"])
 
 with input_tab1:
-    page_id = st.text_input("Enter Confluence Page ID")
+    page_ids = st.text_area(
+        "Enter Confluence Page ID(s)",
+        key="confluence_page_ids",
+        placeholder="Enter single page ID or multiple IDs separated by commas (e.g., 123456 or 123456, 789012, 345678)",
+        help="Enter one or more Confluence page IDs. For multiple pages, separate them with commas.",
+        height=100
+    )
     
     # Disable button if no module is selected
     module_selected = st.session_state.selected_module is not None
     generate_from_confluence = st.button(
-        "🚀 Generate from Confluence", 
+        "🚀 Generate Test Plan", 
         key="confluence_btn",
         disabled=not module_selected,
         help="Select a Harness module first" if not module_selected else "Generate test plan using the selected module's context"
     )
 
 with input_tab2:
-    uploaded_file = st.file_uploader(
-        "Upload PRD Document",
+    uploaded_files = st.file_uploader(
+        "Upload PRD Document(s)",
         type=["pdf", "docx"],
-        help="Upload a PDF or DOCX file containing your PRD"
+        help="Upload one or more PDF or DOCX files containing your PRDs",
+        accept_multiple_files=True,
+        key="uploaded_files"
     )
     
-    # Disable button if no module is selected or no file uploaded
+    # Disable button if no module is selected or no files uploaded
     module_selected = st.session_state.selected_module is not None
-    file_uploaded = uploaded_file is not None
+    files_uploaded = uploaded_files is not None and len(uploaded_files) > 0
     
     generate_from_file = st.button(
-        "🚀 Generate from File", 
+        "🚀 Generate Test Plan", 
         key="file_btn", 
-        disabled=not (module_selected and file_uploaded),
-        help="Select a Harness module and upload a file first" if not (module_selected and file_uploaded) else "Generate test plan using the selected module's context"
+        disabled=not (module_selected and files_uploaded),
+        help="Select a Harness module and upload file(s) first" if not (module_selected and files_uploaded) else "Generate test plan using the selected module's context"
     )
 
 # Results section
@@ -108,7 +116,7 @@ st.markdown("---")
 st.subheader("📊 Results")
 
 # Handle Confluence generation
-if generate_from_confluence and page_id:
+if generate_from_confluence and page_ids:
     start_time = time.time()
     request_id = datetime.now().strftime("%Y%m%d%H%M%S")
     st.session_state.request_id = request_id
@@ -133,8 +141,15 @@ if generate_from_confluence and page_id:
         progress_bar.progress(25)
         time.sleep(0.3)
         
-        # Make API call with module parameter
-        res = requests.get(f"{backend_url}/prd/parse_prd/?page_id={page_id}&module={st.session_state.selected_module}")
+        # Determine if single or multiple pages
+        page_id_list = [pid.strip() for pid in page_ids.split(',') if pid.strip()]
+        
+        if len(page_id_list) == 1:
+            # Single page
+            res = requests.get(f"{backend_url}/prd/parse_prd/?page_id={page_id_list[0]}&module={st.session_state.selected_module}")
+        else:
+            # Multiple pages
+            res = requests.get(f"{backend_url}/prd/parse_multiple_prds/?page_ids={page_ids}&module={st.session_state.selected_module}")
         res.raise_for_status()
         
         # Step 3: Processing with AI
@@ -170,7 +185,9 @@ if generate_from_confluence and page_id:
         progress_bar.empty()
         
         # Show success message with metrics
-        st.success(f"✅ Processing complete in {st.session_state.generation_time:.2f} seconds! Generated {len(data.get('features', []))} features, {len(data.get('plans', []))} test plans, and {len(data.get('cases', []))} test cases.")
+        page_count = data.get('page_count', 1)
+        page_info = f"Processed {page_count} page{'s' if page_count > 1 else ''}. " if page_count > 1 else ""
+        st.success(f"✅ Processing complete in {st.session_state.generation_time:.2f} seconds! {page_info}Generated {len(data.get('plans', []))} test plans and {len(data.get('cases', []))} test cases.")
 
     except Exception as e:
         progress_bar.empty()
@@ -179,7 +196,7 @@ if generate_from_confluence and page_id:
         st.error(f"❌ Error: {str(e)}")
 
 # Handle File upload generation
-if generate_from_file and uploaded_file:
+if generate_from_file and uploaded_files:
     start_time = time.time()
     request_id = datetime.now().strftime("%Y%m%d%H%M%S")
     st.session_state.request_id = request_id
@@ -190,24 +207,33 @@ if generate_from_file and uploaded_file:
     progress_text = st.empty()
     
     try:
-        # Step 1: Uploading file
+        file_count = len(uploaded_files)
+        
+        # Step 1: Uploading file(s)
         with status_placeholder:
-            st.info(f"📤 Uploading {uploaded_file.name}...")
-        progress_text.markdown(f"**Step 1/5:** Uploading file to server")
+            st.info(f"📤 Uploading {file_count} file{'s' if file_count > 1 else ''}...")
+        progress_text.markdown(f"**Step 1/5:** Uploading file{'s' if file_count > 1 else ''} to server")
         progress_bar.progress(10)
         time.sleep(0.5)
         
-        # Step 2: Parsing file
+        # Step 2: Parsing file(s)
         with status_placeholder:
-            st.info(f"📄 Parsing document...")
-        progress_text.markdown(f"**Step 2/5:** Extracting text from {uploaded_file.name}")
+            st.info(f"📄 Parsing document{'s' if file_count > 1 else ''}...")
+        progress_text.markdown(f"**Step 2/5:** Extracting text from {file_count} file{'s' if file_count > 1 else ''}")
         progress_bar.progress(25)
         time.sleep(0.4)
         
-        # Prepare file for upload and make API call with module parameter
-        files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
-        data_payload = {"module": st.session_state.selected_module}
-        res = requests.post(f"{backend_url}/file/parse_file/", files=files, data=data_payload)
+        # Prepare files for upload and make API call with module parameter
+        if file_count == 1:
+            # Single file
+            files = {"file": (uploaded_files[0].name, uploaded_files[0].getvalue(), uploaded_files[0].type)}
+            data_payload = {"module": st.session_state.selected_module}
+            res = requests.post(f"{backend_url}/file/parse_file/", files=files, data=data_payload)
+        else:
+            # Multiple files
+            files = [("files", (f.name, f.getvalue(), f.type)) for f in uploaded_files]
+            data_payload = {"module": st.session_state.selected_module}
+            res = requests.post(f"{backend_url}/file/parse_multiple_files/", files=files, data=data_payload)
         res.raise_for_status()
         
         # Step 3: Processing content
@@ -250,7 +276,9 @@ if generate_from_file and uploaded_file:
         progress_bar.empty()
         
         # Show success message with metrics
-        st.success(f"✅ Processing complete in {st.session_state.generation_time:.2f} seconds! Generated {len(data.get('features', []))} features, {len(data.get('plans', []))} test plans, and {len(data.get('cases', []))} test cases.")
+        file_count = data.get('file_count', len(uploaded_files))
+        file_info = f"Processed {file_count} file{'s' if file_count > 1 else ''}. " if file_count > 1 else ""
+        st.success(f"✅ Processing complete in {st.session_state.generation_time:.2f} seconds! {file_info}Generated {len(data.get('plans', []))} test plans and {len(data.get('cases', []))} test cases.")
 
     except Exception as e:
         progress_bar.empty()

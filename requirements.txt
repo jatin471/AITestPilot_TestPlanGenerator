@@ -16,8 +16,6 @@ langchain-text-splitters
 pypdf2
 python-docx
 pandas
-
-# RAG (Retrieval Augmented Generation) dependencies
 chromadb>=0.4.22
 langchain-community>=0.0.20
 langchain-chroma>=1.0.0

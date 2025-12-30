@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: chromadb-update
+  namespace: test-plan-generator
+spec:
+  # Run every 2 weeks (biweekly) on Sunday at 2 AM
+  schedule: "0 2 * * 0/14"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: chromadb-update
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: chromadb-updater
+            image: your-registry/test-plan-generator-backend:latest
+            command:
+            - python3
+            - scrape_and_index_modules.py
+            - --all
+            env:
+            - name: CHROMA_DB_PATH
+              valueFrom:
+                configMapKeyRef:
+                  name: test-plan-generator-config
+                  key: CHROMA_DB_PATH
+            envFrom:
+            - secretRef:
+                name: test-plan-generator-secrets
+            volumeMounts:
+            - name: chromadb-storage
+              mountPath: /data/chroma_db
+            resources:
+              requests:
+                memory: "2Gi"
+                cpu: "1000m"
+              limits:
+                memory: "4Gi"
+                cpu: "2000m"
+          volumes:
+          - name: chromadb-storage
+            persistentVolumeClaim:
+              claimName: chromadb-pvc
